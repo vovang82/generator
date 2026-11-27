@@ -1,0 +1,900 @@
+# Генератор мелодий v26 (Fixed Preview)
+
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Генератор мелодий v26</title>
+<style>
+  :root {
+    --bg: #121224; --panel: #1a2238; --accent: #e94560;
+    --cyan: #4CC9C9; --gold: #ffd369; --purple: #533483;
+    --text: #eee; --muted: #94a3b8;
+  }
+  * { box-sizing: border-box; }
+  body {
+    font-family: system-ui, -apple-system, sans-serif;
+    background: var(--bg); color: var(--text);
+    display: flex; flex-direction: column; align-items: center;
+    min-height: 100vh; margin: 0; gap: 10px; padding: 12px;
+  }
+  h1 { margin: 0; font-size: 1.4em; letter-spacing: 0.5px; }
+  .status-line { font-size: 0.85em; color: var(--muted); text-align: center; }
+  .hint-line { font-size: 0.78em; color: #64748b; text-align: center; }
+  #error-log { color: #ff6b6b; font-weight: bold; min-height: 16px; font-size: 0.85em; }
+  .main-grid { display: grid; grid-template-columns: 2.2fr 1fr; gap: 14px; width: 100%; max-width: 1060px; }
+  @media (max-width: 820px) { .main-grid { grid-template-columns: 1fr; } }
+  #viz-container {
+    width: 100%; height: 330px; background: #050510;
+    border: 2px solid #2a3352; border-radius: 10px 10px 0 0; overflow: hidden;
+    position: relative; user-select: none;
+  }
+  canvas { display: block; width: 100%; height: 100%; cursor: crosshair; }
+  .scrub-bar {
+    display: flex; align-items: center; gap: 10px;
+    background: #0d1326; border: 2px solid #2a3352; border-top: none;
+    border-radius: 0 0 10px 10px; padding: 7px 14px;
+  }
+  .scrub-label { font-size: 0.8em; font-weight: 700; color: var(--gold); min-width: 135px; font-variant-numeric: tabular-nums; }
+  #seekSlider { flex: 1; height: 6px; accent-color: var(--gold); cursor: pointer; }
+  .controls {
+    display: flex; gap: 10px; flex-wrap: wrap; align-items: flex-end;
+    background: var(--panel); padding: 12px; border-radius: 10px; margin-top: 10px;
+  }
+  label { font-size: 0.76em; color: var(--muted); display: block; margin-bottom: 3px; font-weight: 600; }
+  select, input[type="text"] {
+    font-size: 0.88em; padding: 6px 9px; border-radius: 6px;
+    border: 1px solid #2e3b5e; background: #0f172a; color: #fff; outline: none;
+  }
+  input[type="text"] { width: 110px; }
+  input[type="range"] { width: 78px; accent-color: var(--gold); cursor: pointer; }
+  button {
+    border: none; padding: 7px 11px; border-radius: 6px; cursor: pointer;
+    font-weight: 600; font-size: 0.85em; transition: transform 0.08s, opacity 0.15s;
+  }
+  button:active { transform: scale(0.97); }
+  button:disabled { opacity: 0.5; cursor: wait; }
+  .btn-play { background: var(--accent); color: #fff; }
+  .btn-pause { background: #d97706; color: #fff; }
+  .btn-pause.active { background: #f59e0b; box-shadow: 0 0 0 2px #ffd369; color: #121224; }
+  .btn-stop { background: var(--purple); color: #fff; }
+  .btn-seed { background: var(--cyan); color: #121224; }
+  .btn-save { background: var(--gold); color: #121224; }
+  .btn-export { background: #2b3a55; color: #fff; border: 1px solid #41567d; }
+  .btn-inst { background: #2a324b; color: #cbd5e1; }
+  .btn-inst.active { background: var(--gold); color: #121224; }
+  .party { background: #2a324b; color: #e2e8f0; }
+  .party.off { opacity: 0.35; text-decoration: line-through; }
+  .seed-panel { background: var(--panel); padding: 12px; border-radius: 10px; display: flex; flex-direction: column; }
+  .panel-header { font-weight: bold; color: var(--gold); margin-bottom: 8px; display: flex; justify-content: space-between; align-items: center; }
+  .saved-list { flex: 1; overflow-y: auto; background: #0f172a; padding: 6px; border-radius: 8px; max-height: 450px; min-height: 180px; }
+  .seed-item {
+    background: #1e293b; padding: 7px 9px; border-radius: 6px; margin-bottom: 5px;
+    font-size: 0.84em; display: flex; justify-content: space-between; align-items: center; cursor: pointer;
+  }
+  .seed-item:hover { background: #283549; }
+  .seed-meta { font-size: 0.76em; color: var(--muted); display: block; margin-top: 2px; }
+  .delete-btn { color: #ff6b6b; padding: 2px 6px; font-weight: bold; }
+  .row { display: flex; flex-direction: column; }
+  .hrow { display: flex; gap: 5px; align-items: center; flex-wrap: wrap; }
+  .vol-label { font-size: 0.74em; color: var(--muted); }
+</style>
+</head>
+<body>
+  <h1>Генератор мелодий v26</h1>
+  <div class="status-line">
+    Seed: <strong id="current-seed-display">—</strong> |
+    Стиль: <strong id="style-display">Pop / Rock</strong> |
+    Лад: <strong id="mode-display">—</strong> |
+    Темп: <strong id="tempoVal">105</strong> BPM
+  </div>
+  <div class="hint-line">
+    Piano Roll: <strong>клик по пустому месту</strong> — добавить • <strong>перетащить</strong> — сдвинуть • <strong>правый край</strong> — длина • <strong>ПКМ / двойной клик</strong> — удалить
+  </div>
+  <div id="error-log"></div>
+
+  <div class="main-grid">
+    <div>
+      <div id="viz-container"><canvas id="vizCanvas"></canvas></div>
+      <div class="scrub-bar">
+        <span class="scrub-label" id="barPosLabel">Такт 1 / 16</span>
+        <input type="range" id="seekSlider" min="0" max="127" step="1" value="0">
+      </div>
+      <div class="controls">
+        <div class="row">
+          <label>Seed</label>
+          <div class="hrow">
+            <input type="text" id="seedInput" value="42">
+            <button id="btnNew" class="btn-seed">🎲 Другая</button>
+            <button id="btnSave" class="btn-save">💾 Сохранить</button>
+          </div>
+        </div>
+        <div class="row">
+          <label>Стиль</label>
+          <select id="styleSelect">
+            <option value="pop">Pop / Rock</option>
+            <option value="lofi">Lo-Fi Chill</option>
+            <option value="synthwave">Synthwave 80s</option>
+            <option value="jazz">Jazz Swing</option>
+          </select>
+        </div>
+        <div class="row">
+          <label>Лад</label>
+          <select id="modeSelect"><option value="major">Мажор</option><option value="minor">Минор</option></select>
+        </div>
+        <div class="row">
+          <label>Тональность</label>
+          <select id="keySelect">
+            <option value="0">A</option><option value="1">A#</option><option value="2">B</option>
+            <option value="3">C</option><option value="4">C#</option><option value="5">D</option>
+            <option value="6">D#</option><option value="7">E</option><option value="8">F</option>
+            <option value="9">F#</option><option value="10">G</option><option value="11">G#</option>
+          </select>
+        </div>
+        <div class="row"><label>Темп</label><input type="range" id="tempoSlider" min="60" max="180" value="105"></div>
+        <div class="row"><label>Инструмент</label><div class="hrow" id="instBtns"></div></div>
+        <div class="row">
+          <label>Партии и эффекты</label>
+          <div class="hrow">
+            <button class="party" data-party="melody">Соло</button>
+            <button class="party" data-party="bass">Бас</button>
+            <button class="party" data-party="chords">Аккорды</button>
+            <button class="party" data-party="drums">Биты</button>
+            <button id="pedalBtn" class="party off">🦶 Сустейн</button>
+            <button id="reverbBtn" class="party">🌊 Эхо</button>
+          </div>
+        </div>
+        <div class="row">
+          <label>Микшер</label>
+          <div class="hrow">
+            <span class="vol-label">Соло</span><input type="range" id="volMelody" min="0" max="100" value="85">
+            <span class="vol-label">Бас</span><input type="range" id="volBass" min="0" max="100" value="72">
+            <span class="vol-label">Акк.</span><input type="range" id="volChords" min="0" max="100" value="55">
+            <span class="vol-label">Биты</span><input type="range" id="volDrums" min="0" max="100" value="65">
+          </div>
+        </div>
+        <div class="row">
+          <label>Управление и экспорт</label>
+          <div class="hrow">
+            <button id="playBtn" class="btn-play">▶ Играть</button>
+            <button id="pauseBtn" class="btn-pause">⏸ Пауза</button>
+            <button id="stopBtn" class="btn-stop">■ Стоп</button>
+            <button id="exportWavBtn" class="btn-export">🎧 WAV</button>
+            <button id="exportMidiBtn" class="btn-export">🎹 MIDI</button>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="seed-panel">
+      <div class="panel-header"><span>Сохранённые пресеты</span><button id="btnClearSaved" class="party" style="padding:4px 8px;font-size:0.8em">Очистить</button></div>
+      <div class="saved-list" id="savedList"></div>
+    </div>
+  </div>
+
+<script>
+// 1. УТИЛИТЫ И КОНСТАНТЫ
+const $ = id => document.getElementById(id);
+const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
+const midiToFreq = m => 440 * Math.pow(2, (m - 69) / 12);
+const NOTE_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+const midiToName = m => `${NOTE_NAMES[((m % 12) + 12) % 12]}${Math.floor(m / 12) - 1}`;
+const isBlackKey = m => [1, 3, 6, 8, 10].includes(((m % 12) + 12) % 12);
+
+const hashStr = str => {
+  let h = 2166136261 >>> 0;
+  for (let i = 0; i < str.length; i++) h = Math.imul(h ^ str.charCodeAt(i), 16777619) >>> 0;
+  return h >>> 0;
+};
+
+const mulberry32 = seed => () => {
+  let a = (seed += 0x6D2B79F5) | 0;
+  let t = Math.imul(a ^ (a >>> 15), 1 | a);
+  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+};
+
+const expandTones = tones => tones.flatMap(t => [-14, -7, 0, 7, 14].map(o => t + o));
+const nearestTo = (arr, target) => arr.reduce((b, c) => Math.abs(c - target) < Math.abs(b - target) ? c : b, arr[0]);
+const degToMidi = (deg, scale, base) => base + Math.floor(deg / scale.length) * 12 + scale[((deg % scale.length) + scale.length) % scale.length];
+
+const CONSTANTS = {
+  SCALES: { major: [0, 2, 4, 5, 7, 9, 11], minor: [0, 2, 3, 5, 7, 8, 10] },
+  KEYS: ['A', 'A#', 'B', 'C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#'],
+  STYLES: {
+    pop:       { name: 'Pop / Rock',    tempo: 105, filterFreq: 8500, swing: 0,    seventh: false, vinyl: false },
+    lofi:      { name: 'Lo-Fi Chill',   tempo: 82,  filterFreq: 1450, swing: 0.14, seventh: true,  vinyl: true  },
+    synthwave: { name: 'Synthwave 80s', tempo: 118, filterFreq: 4200, swing: 0,    seventh: false, vinyl: false },
+    jazz:      { name: 'Jazz Swing',    tempo: 124, filterFreq: 5500, swing: 0.24, seventh: true,  vinyl: false }
+  },
+  PROGS: [[0, 4, 5, 3], [0, 5, 3, 4], [5, 3, 0, 4], [0, 3, 4, 4], [0, 2, 3, 4]],
+  RHY_CELLS: [[2, 2, 2, 2], [4, 2, 2], [2, 2, 4], [3, 1, 2, 2], [2, 1, 1, 2, 2], [4, 4], [1, 1, 2, 2, 2], [3, 3, 2]],
+  DRUMS: {
+    pop:       { k: [1,0,0,0,1,0,0,0], s: [0,0,1,0,0,0,1,0], h: [1,1,1,1,1,1,1,1] },
+    rock:      { k: [1,0,0,1,1,0,0,0], s: [0,0,1,0,0,0,1,0], h: [1,0,1,0,1,0,1,0] },
+    lofi:      { k: [1,0,0,1,0,0,1,0], s: [0,0,1,0,0,0,1,0], h: [1,0,1,0,1,0,1,1] },
+    synthwave: { k: [1,0,1,0,1,0,1,0], s: [0,0,1,0,0,0,1,0], h: [0,1,0,1,0,1,0,1] },
+    jazz:      { k: [1,0,0,0,1,0,0,0], s: [0,0,0,1,0,0,1,0], h: [1,0,1,1,1,0,1,1] }
+  },
+  INSTRS: [['piano', 'Пианино'], ['voice', 'Голос'], ['guitar', 'Гитара'], ['harpsichord', 'Клавесин'], ['organ', 'Орган'], ['saw', 'Синтезатор'], ['musicbox', 'Шкатулка']],
+  INSTR_LEVELS: { piano: 1, voice: 1.2, guitar: 1.1, harpsichord: 1, organ: 0.9, saw: 0.8, musicbox: 0.9 },
+  SONG_STEPS: 128
+};
+
+// 2. ГЕНЕРАТОР МУЗЫКИ
+class SongGenerator {
+  static pickDeg(rng, cur, bright) {
+    const r = rng();
+    let step = r < 0.34 ? 1 : r < 0.66 ? -1 : r < 0.76 ? 2 : r < 0.84 ? -2 : r < 0.90 ? 3 : r < 0.95 ? -3 : (rng() < 0.5 ? 4 : -4);
+    if (bright && rng() < 0.25) step = Math.abs(step);
+    let cand = cur + step;
+    return cand < -1 ? cur + Math.abs(step) : cand > 11 ? cur - Math.abs(step) : cand;
+  }
+
+  static genPhrase(rng, startDeg, tones, bright) {
+    const notes = [];
+    let cur = startDeg, t = 0;
+    while (t < 16) {
+      const rhy = CONSTANTS.RHY_CELLS[Math.floor(rng() * CONSTANTS.RHY_CELLS.length)];
+      let pos = 0;
+      for (let d of rhy) {
+        if (t + pos >= 16) break;
+        if (t + pos + d > 16) d = 16 - (t + pos);
+        const rest = rng() < 0.06 && d <= 2;
+        const vel = pos === 0 ? 1.15 : pos === 4 ? 1.05 : 0.82;
+        if (!rest) {
+          cur = this.pickDeg(rng, cur, bright);
+          if (pos === 0 || pos === 4) cur = nearestTo(expandTones(tones), cur);
+          cur = clamp(cur, -1, 11);
+        }
+        notes.push({ _t: t + pos, deg: cur, dur: d, rest, vel });
+        pos += d;
+      }
+      t += 8;
+    }
+    return notes;
+  }
+
+  static genSection(rng, prog, isChorus, out) {
+    const offset = isChorus ? 64 : 0;
+    const [c0, c1, c2] = prog;
+    const start = nearestTo(expandTones([c0, c0 + 2, c0 + 4]), 2 + Math.floor(rng() * 3));
+    const p1 = this.genPhrase(rng, start, [c0, c0 + 2, c0 + 4], isChorus);
+    p1.forEach(n => out.push({ t: offset + n._t, deg: n.deg, dur: n.dur, rest: n.rest, vel: n.vel }));
+
+    const shift = rng() < 0.5 ? 1 : -1;
+    p1.forEach(n => out.push({ t: offset + 16 + n._t, deg: n.rest ? n.deg : n.deg + shift, dur: n.dur, rest: n.rest, vel: n.vel }));
+
+    const p3 = this.genPhrase(rng, nearestTo(expandTones([c1, c1 + 2, c1 + 4]), p1[p1.length - 1].deg), [c1, c1 + 2, c1 + 4], isChorus);
+    p3.forEach(n => out.push({ t: offset + 32 + n._t, deg: n.deg, dur: n.dur, rest: n.rest, vel: n.vel }));
+
+    const p4 = this.genPhrase(rng, nearestTo(expandTones([c2, c2 + 2, c2 + 4]), p3[p3.length - 1].deg), [c2, c2 + 2, c2 + 4], isChorus);
+    for (const n4 of p4) {
+      if (n4._t < 14) {
+        const dd = Math.min(n4.dur, 14 - n4._t);
+        if (dd > 0) out.push({ t: offset + 48 + n4._t, deg: n4.deg, dur: dd, rest: n4.rest, vel: n4.vel });
+      }
+    }
+    out.push({ t: offset + 62, deg: nearestTo(expandTones([0, 2, 4]), p4.length ? p4[p4.length - 1].deg : 4), dur: 2, rest: false, vel: 1.2 });
+  }
+
+  static rebuildIndex(song, expandRange = false) {
+    song.notes.sort((a, b) => a.t - b.t);
+    const melByStep = {};
+    let minMidi = expandRange && song.minMidi ? song.minMidi + 2 : 127;
+    let maxMidi = expandRange && song.maxMidi ? song.maxMidi - 2 : 0;
+    for (const nt of song.notes) {
+      nt.isChorus = Math.floor(nt.t / 8) >= 8;
+      if (!nt.rest) {
+        if (nt.midi < minMidi) minMidi = nt.midi;
+        if (nt.midi > maxMidi) maxMidi = nt.midi;
+      }
+      const s = nt.t % CONSTANTS.SONG_STEPS;
+      (melByStep[s] ||= []).push(nt);
+    }
+    if (minMidi > maxMidi) { minMidi = 60; maxMidi = 72; }
+    song.melByStep = melByStep;
+    song.minMidi = Math.max(24, minMidi - 2);
+    song.maxMidi = Math.min(108, maxMidi + 2);
+  }
+
+  static generate(seedStr, mode, keyOff) {
+    const rng = mulberry32(hashStr(`${seedStr}|${mode}|${keyOff}`));
+    const scale = CONSTANTS.SCALES[mode];
+    const keyBase = 57 + keyOff;
+    const drum = rng() < 0.5 ? 'pop' : 'rock';
+    const vProg = CONSTANTS.PROGS[Math.floor(rng() * CONSTANTS.PROGS.length)];
+    const cProg = CONSTANTS.PROGS[Math.floor(rng() * CONSTANTS.PROGS.length)];
+    const chords = Array.from({ length: 16 }, (_, i) => ({ deg: (i < 8 ? vProg : cProg)[((i % 8) >> 1) % 4] }));
+    const notes = [];
+    this.genSection(rng, vProg, false, notes);
+    this.genSection(rng, cProg, true, notes);
+    notes.forEach(nt => { nt.midi = degToMidi(nt.deg, scale, Math.floor(nt.t / 8) >= 8 ? keyBase + 19 : keyBase + 12); });
+    const song = { seed: seedStr, mode, keyOff, keyBase, scale, chords, notes, melByStep: {}, drum, minMidi: 57, maxMidi: 81 };
+    this.rebuildIndex(song, false);
+    return song;
+  }
+}
+
+// 3. АУДИО-ДВИЖОК
+class SoundEngine {
+  static createGraph(ctx) {
+    const master = ctx.createGain();
+    master.gain.value = 0.88;
+    const styleFilter = ctx.createBiquadFilter();
+    styleFilter.type = 'lowpass';
+    styleFilter.frequency.value = 8500;
+    master.connect(styleFilter);
+    styleFilter.connect(ctx.destination);
+
+    const [mGain, bGain, cGain, dGain, fxSend, feedback] = Array.from({ length: 6 }, () => ctx.createGain());
+    const delay = ctx.createDelay(1.0);
+    delay.delayTime.value = 0.28;
+    feedback.gain.value = 0.32;
+    const fxFilter = ctx.createBiquadFilter();
+    fxFilter.type = 'lowpass';
+    fxFilter.frequency.value = 2200;
+
+    fxSend.connect(delay); delay.connect(fxFilter); fxFilter.connect(feedback); feedback.connect(delay); fxFilter.connect(master);
+    [mGain, bGain, cGain, dGain].forEach(g => g.connect(master));
+    mGain.connect(fxSend); cGain.connect(fxSend);
+    return { ctx, master, styleFilter, mGain, bGain, cGain, dGain, fxSend };
+  }
+
+  static tone(ctx, type, f, t, d, g, dest, att, rel, detune = 0) {
+    const o = ctx.createOscillator(), env = ctx.createGain();
+    o.type = type; o.frequency.value = f; o.detune.value = detune;
+    env.gain.setValueAtTime(0, t);
+    env.gain.linearRampToValueAtTime(g, t + att);
+    env.gain.exponentialRampToValueAtTime(0.001, t + d + rel);
+    o.connect(env); env.connect(dest);
+    o.start(t); o.stop(t + d + rel + 0.05);
+  }
+
+  static pluck(ctx, f, t, d, g, dest, type = 'sawtooth', sweep = true) {
+    const o = ctx.createOscillator(), fl = ctx.createBiquadFilter(), env = ctx.createGain();
+    o.type = type; o.frequency.value = f;
+    fl.type = 'lowpass'; fl.Q.value = sweep ? 1 : 0.7;
+    if (sweep) {
+      fl.frequency.setValueAtTime(Math.min(f * 6, 6000), t);
+      fl.frequency.exponentialRampToValueAtTime(Math.max(f * 1.5, 300), t + 0.3);
+    } else fl.frequency.value = 1800;
+    env.gain.setValueAtTime(0, t);
+    env.gain.linearRampToValueAtTime(g, t + (sweep ? 0.008 : 0.03));
+    env.gain.exponentialRampToValueAtTime(0.001, t + Math.max(d, 0.15) + 0.18);
+    o.connect(fl); fl.connect(env); env.connect(dest);
+    o.start(t); o.stop(t + d + 0.3);
+  }
+
+  static playInstr(ctx, name, midi, t, d, g, dest) {
+    const f = midiToFreq(midi);
+    if (name === 'piano') { this.tone(ctx, 'triangle', f, t, d, g, dest, 0.005, 0.25); this.tone(ctx, 'sine', f * 2, t, d * 0.6, g * 0.3, dest, 0.005, 0.2); }
+    else if (name === 'voice') { this.tone(ctx, 'sine', f, t, d, g * 1.3, dest, 0.06, 0.25); this.tone(ctx, 'sine', f, t, d, g * 0.65, dest, 0.08, 0.25, 9); }
+    else if (name === 'guitar') this.pluck(ctx, f, t, d, g * 1.2, dest, 'sawtooth', true);
+    else if (name === 'harpsichord') this.pluck(ctx, f, t, Math.min(d, 0.5), g * 1.1, dest, 'square', true);
+    else if (name === 'organ') [1, 2, 3].forEach((m, i) => this.tone(ctx, 'sine', f * m, t, d, g * [0.8, 0.4, 0.2][i], dest, 0.04, 0.1));
+    else if (name === 'saw') this.pluck(ctx, f, t, d, g, dest, 'sawtooth', false);
+    else if (name === 'musicbox') { this.tone(ctx, 'sine', f, t, d, g, dest, 0.002, 0.4); this.tone(ctx, 'sine', f * 4, t, d * 0.4, g * 0.25, dest, 0.002, 0.4); }
+  }
+
+  static noiseBurst(ctx, t, dur, freq, type, g, dest) {
+    const len = Math.ceil(ctx.sampleRate * dur), buf = ctx.createBuffer(1, len, ctx.sampleRate), data = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / len);
+    const src = ctx.createBufferSource(), fl = ctx.createBiquadFilter(), e = ctx.createGain();
+    src.buffer = buf; fl.type = type; fl.frequency.value = freq; e.gain.value = g;
+    src.connect(fl); fl.connect(e); e.connect(dest); src.start(t);
+  }
+
+  static playDrum(ctx, kind, t, dest) {
+    if (kind === 'k') {
+      const o = ctx.createOscillator(), e = ctx.createGain();
+      o.type = 'sine'; o.frequency.setValueAtTime(150, t); o.frequency.exponentialRampToValueAtTime(50, t + 0.12);
+      e.gain.setValueAtTime(0.9, t); e.gain.exponentialRampToValueAtTime(0.001, t + 0.25);
+      o.connect(e); e.connect(dest); o.start(t); o.stop(t + 0.3);
+    } else this.noiseBurst(ctx, t, kind === 's' ? 0.18 : 0.06, kind === 's' ? 1800 : 7000, kind === 's' ? 'bandpass' : 'highpass', kind === 's' ? 0.5 : 0.25, dest);
+  }
+
+  static renderStep(graph, song, step, baseTime, state) {
+    const s = step % CONSTANTS.SONG_STEPS, e8 = 60 / state.tempo / 2;
+    const styleCfg = CONSTANTS.STYLES[state.style] || CONSTANTS.STYLES.pop;
+    const t = baseTime + (s % 2 === 1 ? e8 * styleCfg.swing : 0);
+    const bar = Math.floor(s / 8), inBar = s % 8, isChorus = bar >= 8, { scale, keyBase } = song;
+
+    if (styleCfg.vinyl && Math.random() < 0.35) this.noiseBurst(graph.ctx, t + Math.random() * e8, 0.015, 3500, 'bandpass', 0.035, graph.master);
+
+    if (state.partyOn.melody && song.melByStep[s]) {
+      for (const nt of song.melByStep[s]) {
+        if (nt.rest) continue;
+        let d = nt.dur * e8;
+        if (state.pedal) d = Math.max(d * 1.5, d + 0.35);
+        this.playInstr(graph.ctx, state.curInstr, nt.midi, t, d, (CONSTANTS.INSTR_LEVELS[state.curInstr] || 1) * 0.16 * (nt.vel || 1), graph.mGain);
+      }
+    }
+
+    const ch = song.chords[bar];
+    if (state.partyOn.bass) {
+      if (state.style === 'synthwave') {
+        this.pluck(graph.ctx, midiToFreq(degToMidi(inBar % 2 === 0 ? ch.deg : ch.deg + 7, scale, keyBase - 12)), t, e8 * 0.85, 0.18, graph.bGain);
+      } else if (state.style === 'jazz' && inBar % 2 === 0) {
+        this.tone(graph.ctx, 'triangle', midiToFreq(degToMidi(ch.deg + [0, 2, 4, 5][inBar >> 1], scale, keyBase - 12)), t, e8 * 1.7, 0.22, graph.bGain, 0.01, 0.12);
+      } else if (inBar === 0 || inBar === 4) {
+        const bm = degToMidi(inBar === 4 ? ch.deg + 4 : ch.deg, scale, keyBase - 12);
+        this.tone(graph.ctx, 'triangle', midiToFreq(bm), t, e8 * 1.8, 0.22, graph.bGain, 0.01, 0.15);
+        this.tone(graph.ctx, 'sine', midiToFreq(bm), t, e8 * 1.8, 0.2, graph.bGain, 0.01, 0.15);
+      } else if (isChorus && inBar === 6) {
+        this.tone(graph.ctx, 'triangle', midiToFreq(degToMidi(ch.deg + 7, scale, keyBase - 12)), t, e8 * 1.2, 0.16, graph.bGain, 0.01, 0.12);
+      }
+    }
+
+    if (state.partyOn.chords) {
+      const tones = styleCfg.seventh ? [0, 2, 4, 6] : [0, 2, 4];
+      if (state.style === 'lofi' && inBar === 0) {
+        tones.forEach((c, i) => this.tone(graph.ctx, 'sine', midiToFreq(degToMidi(ch.deg + c, scale, keyBase)), t + i * 0.04, e8 * 6.5, 0.055, graph.cGain, 0.04, 0.4));
+      } else if (!isChorus && state.style !== 'lofi') {
+        this.tone(graph.ctx, 'triangle', midiToFreq(degToMidi(ch.deg + [0, 2, 4, 2, 0, 2, 4, 2][inBar], scale, keyBase)), t, e8 * 1.6, 0.045, graph.cGain, 0.02, 0.25);
+      } else if (inBar === 0 || inBar === 4) {
+        tones.forEach(c => this.tone(graph.ctx, 'triangle', midiToFreq(degToMidi(ch.deg + c, scale, keyBase)), t, e8 * 3.5, 0.045, graph.cGain, 0.03, 0.3));
+      }
+    }
+
+    if (state.partyOn.drums) {
+      const p = CONSTANTS.DRUMS[CONSTANTS.DRUMS[state.style] ? state.style : song.drum];
+      if (p.k[inBar]) this.playDrum(graph.ctx, 'k', t, graph.dGain);
+      if (p.s[inBar]) this.playDrum(graph.ctx, 's', t, graph.dGain);
+      if (p.h[inBar]) this.playDrum(graph.ctx, 'h', t, graph.dGain);
+    }
+  }
+}
+
+// 4. ЭКСПОРТ WAV И MIDI
+class Exporter {
+  static async exportWAV(song, state) {
+    const e8 = 60 / state.tempo / 2, sr = 44100;
+    const offline = new OfflineAudioContext(2, Math.ceil((CONSTANTS.SONG_STEPS * e8 + 1.5) * sr), sr);
+    const graph = SoundEngine.createGraph(offline);
+    graph.styleFilter.frequency.value = (CONSTANTS.STYLES[state.style] || CONSTANTS.STYLES.pop).filterFreq;
+    graph.mGain.gain.value = state.partyOn.melody ? state.vols.melody : 0;
+    graph.bGain.gain.value = state.partyOn.bass ? state.vols.bass : 0;
+    graph.cGain.gain.value = state.partyOn.chords ? state.vols.chords : 0;
+    graph.dGain.gain.value = state.partyOn.drums ? state.vols.drums : 0;
+    graph.fxSend.gain.value = state.reverb ? 0.55 : 0;
+
+    for (let s = 0; s < CONSTANTS.SONG_STEPS; s++) SoundEngine.renderStep(graph, song, s, s * e8 + 0.05, state);
+    const buf = await offline.startRendering();
+    const len = buf.length * 4, ab = new ArrayBuffer(44 + len), v = new DataView(ab);
+    const wStr = (o, str) => [...str].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+    wStr(0, 'RIFF'); v.setUint32(4, 36 + len, true); wStr(8, 'WAVE'); wStr(12, 'fmt ');
+    v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 2, true);
+    v.setUint32(24, sr, true); v.setUint32(28, sr * 4, true); v.setUint16(32, 4, true); v.setUint16(34, 16, true);
+    wStr(36, 'data'); v.setUint32(40, len, true);
+    const chs = [buf.getChannelData(0), buf.getChannelData(1)];
+    for (let i = 0, off = 44; i < buf.length; i++) {
+      for (let c = 0; c < 2; c++, off += 2) {
+        const smp = clamp(chs[c][i], -1, 1);
+        v.setInt16(off, smp < 0 ? smp * 0x8000 : smp * 0x7FFF, true);
+      }
+    }
+    this.download(new Blob([ab], { type: 'audio/wav' }), `melody_${song.seed}_${state.style}_${state.tempo}bpm.wav`);
+  }
+
+  static exportMIDI(song, state) {
+    const PPQ = 480, T8 = 240, mpqn = Math.round(60000000 / state.tempo);
+    const styleCfg = CONSTANTS.STYLES[state.style] || CONSTANTS.STYLES.pop;
+    const vlq = val => { const b = [val & 0x7F]; while ((val >>= 7) > 0) b.unshift((val & 0x7F) | 0x80); return b; };
+    const trk = evs => {
+      evs.sort((a, b) => a.t - b.t || a.o - b.o);
+      let last = 0, b = [];
+      evs.forEach(e => { b.push(...vlq(Math.max(0, e.t - last)), ...e.d); last = e.t; });
+      b.push(0, 0xFF, 0x2F, 0);
+      return [0x4D, 0x54, 0x72, 0x6B, (b.length >>> 24) & 255, (b.length >>> 16) & 255, (b.length >>> 8) & 255, b.length & 255, ...b];
+    };
+
+    const mel = [], harm = [], drm = [];
+    song.notes.filter(n => !n.rest).forEach(nt => {
+      const m = clamp(nt.midi, 0, 127), st = nt.t * T8 + (nt.t % 2 ? Math.round(T8 * styleCfg.swing) : 0);
+      const dur = Math.round(nt.dur * T8 * (state.pedal ? 1.3 : 0.95));
+      mel.push({ t: st, o: 1, d: [0x90, m, clamp(Math.round(95 * (nt.vel || 1)), 40, 127)] }, { t: st + dur, o: 0, d: [0x80, m, 0] });
+    });
+
+    const tones = styleCfg.seventh ? [0, 2, 4, 6] : [0, 2, 4];
+    song.chords.forEach((ch, bar) => {
+      const bt = bar * 8 * T8, b1 = clamp(degToMidi(ch.deg, song.scale, song.keyBase - 12), 0, 127), b2 = clamp(degToMidi(ch.deg + 4, song.scale, song.keyBase - 12), 0, 127);
+      harm.push({ t: bt, o: 1, d: [0x91, b1, 90] }, { t: bt + 4 * T8 - 10, o: 0, d: [0x81, b1, 0] }, { t: bt + 4 * T8, o: 1, d: [0x91, b2, 85] }, { t: bt + 8 * T8 - 10, o: 0, d: [0x81, b2, 0] });
+      tones.forEach(c => { const cm = clamp(degToMidi(ch.deg + c, song.scale, song.keyBase), 0, 127); harm.push({ t: bt, o: 1, d: [0x92, cm, 65] }, { t: bt + 8 * T8 - 10, o: 0, d: [0x82, cm, 0] }); });
+    });
+
+    const pat = CONSTANTS.DRUMS[CONSTANTS.DRUMS[state.style] ? state.style : song.drum];
+    for (let s = 0; s < CONSTANTS.SONG_STEPS; s++) {
+      const ib = s % 8, tk = s * T8 + (s % 2 ? Math.round(T8 * styleCfg.swing) : 0);
+      if (pat.k[ib]) drm.push({ t: tk, o: 1, d: [0x99, 36, 100] }, { t: tk + 120, o: 0, d: [0x89, 36, 0] });
+      if (pat.s[ib]) drm.push({ t: tk, o: 1, d: [0x99, 38, 90] }, { t: tk + 120, o: 0, d: [0x89, 38, 0] });
+      if (pat.h[ib]) drm.push({ t: tk, o: 1, d: [0x99, 42, 70] }, { t: tk + 120, o: 0, d: [0x89, 42, 0] });
+    }
+
+    const tracks = [trk([{ t: 0, o: 0, d: [0xFF, 0x51, 3, (mpqn >>> 16) & 255, (mpqn >>> 8) & 255, mpqn & 255] }]), trk(mel), trk(harm), trk(drm)];
+    const hdr = [0x4D, 0x54, 0x68, 0x64, 0, 0, 0, 6, 0, 1, 0, 4, (PPQ >>> 8) & 255, PPQ & 255];
+    this.download(new Blob([new Uint8Array([...hdr, ...tracks.flat()])], { type: 'audio/midi' }), `melody_${song.seed}_${state.style}_${state.tempo}bpm.mid`);
+  }
+
+  static download(blob, name) {
+    const url = URL.createObjectURL(blob), a = document.createElement('a');
+    a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+}
+
+// 5. ИНТЕРАКТИВНЫЙ PIANO ROLL
+class PianoRollVisualizer {
+  constructor(canvas, cb) {
+    this.canvas = canvas; this.ctx = canvas.getContext('2d');
+    this.w = 680; this.h = 330; this.hover = null; this.song = null; this.cb = cb; this.drag = null;
+    if (typeof ResizeObserver !== 'undefined') {
+      new ResizeObserver(() => this.resize()).observe(canvas.parentElement);
+    }
+    window.addEventListener('resize', () => this.resize());
+    this.resize();
+    canvas.addEventListener('mousedown', e => this.onDown(e));
+    window.addEventListener('mousemove', e => this.onMove(e));
+    window.addEventListener('mouseup', () => { if (this.drag) { this.drag = null; canvas.style.cursor = 'crosshair'; } });
+    canvas.addEventListener('mouseleave', () => { if (!this.drag) this.hover = null; });
+    canvas.addEventListener('dblclick', e => this.delAt(e));
+    canvas.addEventListener('contextmenu', e => { e.preventDefault(); this.delAt(e); });
+  }
+
+  resize() {
+    const r = this.canvas.parentElement.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+    this.w = Math.max(300, r.width || 680);
+    this.h = Math.max(180, r.height || 330);
+    this.canvas.width = Math.round(this.w * dpr);
+    this.canvas.height = Math.round(this.h * dpr);
+    this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+
+  drawRoundBox(c, x, y, w, h, r) {
+    if (c.roundRect) {
+      c.beginPath(); c.roundRect(x, y, w, h, r);
+    } else {
+      c.beginPath(); c.rect(x, y, w, h);
+    }
+  }
+
+  layout(song) {
+    const KW = 46, TH = 22, GW = Math.max(10, this.w - KW), GH = Math.max(10, this.h - TH);
+    const min = song ? song.minMidi : 57, max = song ? song.maxMidi : 81;
+    return { KW, TH, GW, GH, min, max, rH: GH / (max - min + 1) };
+  }
+
+  hit(e) {
+    if (!this.song) return null;
+    const rect = this.canvas.getBoundingClientRect(), mx = e.clientX - rect.left, my = e.clientY - rect.top;
+    const { KW, TH, GW, GH, min, max, rH } = this.layout(this.song);
+    if (mx < 0 || mx > this.w || my < 0 || my > TH + GH) return null;
+    const step = mx >= KW ? clamp(Math.floor(((mx - KW) / GW) * CONSTANTS.SONG_STEPS), 0, 127) : -1;
+    if (my < TH) return { mx, my, midi: -1, step, note: null, edge: false, isKey: false, isHdr: mx >= KW };
+    const midi = clamp(max - Math.floor((my - TH) / rH), min, max);
+    let note = null, edge = false;
+    if (step >= 0) {
+      for (const nt of this.song.notes) {
+        if (nt.rest) continue;
+        const nx = KW + (nt.t / 128) * GW, nw = Math.max(4, (nt.dur / 128) * GW - 1.5);
+        if (nt.midi === midi && mx >= nx && mx <= nx + nw + 3) { note = nt; edge = mx >= nx + nw - 6; break; }
+      }
+    }
+    return { mx, my, midi, step, note, edge, isKey: mx < KW, isHdr: false };
+  }
+
+  onDown(e) {
+    if (e.button !== 0 || !this.song) return;
+    const info = this.hit(e); if (!info) return;
+    if (info.isHdr && info.step >= 0) return this.cb.onSeek?.(info.step);
+    if (info.isKey) return this.cb.onPreviewNote?.(info.midi);
+    if (info.note) {
+      this.cb.onPreviewNote?.(info.note.midi);
+      this.drag = { mode: info.edge ? 'resize' : 'move', note: info.note, s0: info.step, t0: info.note.t, lastM: info.note.midi };
+      return;
+    }
+    const nt = { t: info.step, midi: info.midi, deg: 0, dur: 2, rest: false, vel: 1, isChorus: info.step >= 64 };
+    this.song.notes.push(nt); SongGenerator.rebuildIndex(this.song, true);
+    this.cb.onSongModified?.(); this.cb.onPreviewNote?.(nt.midi);
+    this.drag = { mode: 'resize', note: nt, s0: info.step, t0: nt.t, lastM: nt.midi };
+    this.hover = this.hit(e);
+  }
+
+  onMove(e) {
+    if (!this.song) return;
+    if (this.drag) {
+      const rect = this.canvas.getBoundingClientRect(), mx = e.clientX - rect.left, my = e.clientY - rect.top;
+      const { KW, TH, GW, GH, min, max, rH } = this.layout(this.song);
+      const curM = clamp(max - Math.floor((clamp(my, TH, TH + GH - 1) - TH) / rH), min, max);
+      const curS = clamp(Math.floor(((mx - KW) / GW) * 128), 0, 127);
+      const { mode, note, s0, t0, lastM } = this.drag;
+      if (mode === 'move') {
+        note.t = clamp(t0 + curS - s0, 0, 128 - note.dur); note.midi = curM;
+        if (curM !== lastM) { this.drag.lastM = curM; this.cb.onPreviewNote?.(curM); }
+      } else {
+        note.dur = Math.max(1, clamp(Math.ceil(((mx - KW) / GW) * 128), t0 + 1, 128) - t0);
+      }
+      SongGenerator.rebuildIndex(this.song, true); this.cb.onSongModified?.();
+      this.hover = { mx, my, midi: note.midi, step: note.t, note, edge: mode === 'resize', isKey: false, isHdr: false };
+      return;
+    }
+    const info = this.hover = this.hit(e);
+    this.canvas.style.cursor = !info ? 'default' : (info.isKey || info.isHdr) ? 'pointer' : info.note ? (info.edge ? 'ew-resize' : 'grab') : 'crosshair';
+  }
+
+  delAt(e) {
+    const info = this.hit(e);
+    if (info?.note && this.song) {
+      const idx = this.song.notes.indexOf(info.note);
+      if (idx !== -1) { this.song.notes.splice(idx, 1); SongGenerator.rebuildIndex(this.song, true); this.cb.onSongModified?.(); this.hover = this.hit(e); }
+    }
+  }
+
+  draw(sNow, playing, paused, song, partyOn) {
+    this.song = song;
+    const { ctx: c, w: W, h: H } = this, { KW, TH, GW, GH, min, max, rH } = this.layout(song);
+    c.fillStyle = '#070913'; c.fillRect(0, 0, W, H);
+
+    const active = new Set();
+    if (song && playing && partyOn.melody) song.notes.forEach(n => { if (!n.rest && sNow >= n.t && sNow < n.t + n.dur) active.add(n.midi); });
+    if (this.hover?.midi >= 0) active.add(this.hover.midi);
+
+    for (let m = max; m >= min; m--) {
+      const y = TH + (max - m) * rH, blk = isBlackKey(m), isC = ((m % 12) + 12) % 12 === 0;
+      c.fillStyle = this.hover?.midi === m ? 'rgba(255,211,105,0.09)' : blk ? '#090c18' : '#0f1426';
+      c.fillRect(KW, y, GW, rH);
+      c.strokeStyle = isC ? 'rgba(255,255,255,0.16)' : 'rgba(255,255,255,0.045)';
+      c.beginPath(); c.moveTo(KW, y + rH); c.lineTo(W, y + rH); c.stroke();
+    }
+
+    c.fillStyle = 'rgba(76,201,201,0.03)'; c.fillRect(KW, TH, GW / 2, GH);
+    c.fillStyle = 'rgba(255,150,60,0.035)'; c.fillRect(KW + GW / 2, TH, GW / 2, GH);
+
+    for (let s = 0; s <= 128; s++) {
+      const x = KW + (s / 128) * GW, isBar = s % 8 === 0, isQ = s % 2 === 0;
+      if (!isQ && GW < 550) continue;
+      c.strokeStyle = s === 64 ? 'rgba(255,211,105,0.35)' : isBar ? 'rgba(255,255,255,0.15)' : isQ ? 'rgba(255,255,255,0.045)' : 'rgba(255,255,255,0.018)';
+      c.beginPath(); c.moveTo(x, TH); c.lineTo(x, H); c.stroke();
+      if (isBar && s < 128) {
+        c.fillStyle = s === 64 ? '#ff963c' : 'rgba(255,255,255,0.45)'; c.font = '600 10px sans-serif';
+        c.fillText(`${s / 8 + 1}`, x + 4, 14);
+      }
+    }
+    c.font = '700 11px sans-serif';
+    c.fillStyle = '#4CC9C9'; c.fillText('КУПЛЕТ', KW + 22, 14);
+    c.fillStyle = '#ff963c'; c.fillText('ПРИПЕВ', KW + GW / 2 + 22, 14);
+
+    if (this.hover && !this.hover.isKey && !this.hover.isHdr && !this.hover.note && !this.drag && this.hover.step >= 0) {
+      c.fillStyle = 'rgba(255,211,105,0.22)'; c.strokeStyle = 'rgba(255,211,105,0.65)';
+      this.drawRoundBox(c, KW + (this.hover.step / 128) * GW, TH + (max - this.hover.midi) * rH + 1, Math.max(4, (2 / 128) * GW - 1.5), Math.max(4, rH - 2), 3);
+      c.fill(); c.stroke();
+    }
+
+    if (song) {
+      for (const nt of song.notes) {
+        if (nt.rest) continue;
+        const x = KW + (nt.t / 128) * GW, w = Math.max(4, (nt.dur / 128) * GW - 1.5), y = TH + (max - nt.midi) * rH + 1, h = Math.max(4, rH - 2);
+        const isAct = (playing || paused) && partyOn.melody && sNow >= nt.t && sNow < nt.t + nt.dur;
+        const isHov = this.hover?.note === nt || this.drag?.note === nt;
+        c.save();
+        c.globalAlpha = isAct || isHov ? 1 : (partyOn.melody ? 1 : 0.25);
+        c.fillStyle = isAct ? (paused ? '#fde68a' : '#fff') : isHov ? '#ffd369' : (nt.isChorus ? '#ff8c38' : '#38bdf8');
+        this.drawRoundBox(c, x, y, w, h, Math.min(3, h / 2, w / 2)); c.fill();
+        c.strokeStyle = isAct || isHov ? '#fff' : 'rgba(0,0,0,0.45)'; c.stroke();
+        if (w >= 24 && h >= 10) { c.fillStyle = '#050811'; c.font = '700 9px sans-serif'; c.fillText(midiToName(nt.midi), x + 3, y + h - 2.5); }
+        c.restore();
+      }
+    }
+
+    c.fillStyle = '#0d1222'; c.fillRect(0, 0, KW, H);
+    for (let m = max; m >= min; m--) {
+      const y = TH + (max - m) * rH, blk = isBlackKey(m), isC = ((m % 12) + 12) % 12 === 0, act = active.has(m);
+      c.fillStyle = act ? '#ffd369' : blk ? '#1e293b' : '#e2e8f0';
+      const kw = blk ? KW * 0.68 : KW - 1;
+      c.fillRect(0, y + 0.5, kw, Math.max(2, rH - 1));
+      if (blk && !act) { c.fillStyle = '#0f172a'; c.fillRect(kw, y + 0.5, KW - kw - 1, Math.max(2, rH - 1)); }
+      if ((isC || act) && rH >= 8) { c.fillStyle = act ? '#0f172a' : blk ? '#94a3b8' : '#334155'; c.font = '700 9px sans-serif'; c.fillText(midiToName(m), 3, y + rH - 2); }
+    }
+    c.strokeStyle = '#334155'; c.beginPath(); c.moveTo(KW, 0); c.lineTo(KW, H); c.stroke();
+
+    if (sNow >= 0) {
+      const xN = KW + (sNow / 128) * GW;
+      c.strokeStyle = playing ? '#ffd369' : paused ? '#f59e0b' : 'rgba(255,211,105,0.75)'; c.lineWidth = 2;
+      c.beginPath(); c.moveTo(xN, 0); c.lineTo(xN, H); c.stroke();
+    }
+  }
+}
+
+// 6. ГЛАВНЫЙ КОНТРОЛЛЕР
+class App {
+  constructor() {
+    this.graph = null; this.playing = false; this.paused = false; this.timer = null;
+    this.stepIdx = 0; this.nextTime = 0; this.seekStep = 0; this.scrubbing = false;
+    this.state = { style: 'pop', pedal: false, reverb: true, curInstr: 'piano', tempo: 105, partyOn: { melody: true, bass: true, chords: true, drums: true }, vols: { melody: 0.76, bass: 0.65, chords: 0.5, drums: 0.58 } };
+    this.song = null; this.edited = false;
+    try { this.presets = JSON.parse(localStorage.getItem('mg26_presets') || '[]'); } catch { this.presets = []; }
+
+    this.viz = new PianoRollVisualizer($('vizCanvas'), {
+      onPreviewNote: m => { this.ensureAudio(); SoundEngine.playInstr(this.graph.ctx, this.state.curInstr, m, this.graph.ctx.currentTime, 0.3, (CONSTANTS.INSTR_LEVELS[this.state.curInstr] || 1) * 0.2, this.graph.mGain); },
+      onSongModified: () => { this.edited = true; $('current-seed-display').textContent = `${this.song.seed} (ред.)`; },
+      onSeek: s => this.seekTo(s)
+    });
+
+    this.initUI(); this.regenerate(); this.renderPresets(); this.loop();
+  }
+
+  ensureAudio() {
+    if (!this.graph) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      this.graph = SoundEngine.createGraph(new AC()); this.applyVolumes();
+    }
+    if (this.graph.ctx.state === 'suspended') this.graph.ctx.resume();
+  }
+
+  applyVolumes() {
+    this.state.vols = { melody: $('volMelody').value * 0.009, bass: $('volBass').value * 0.009, chords: $('volChords').value * 0.009, drums: $('volDrums').value * 0.009 };
+    if (!this.graph) return;
+    const { mGain, bGain, cGain, dGain, fxSend, styleFilter } = this.graph, { partyOn, vols, reverb, style } = this.state;
+    styleFilter.frequency.value = (CONSTANTS.STYLES[style] || CONSTANTS.STYLES.pop).filterFreq;
+    mGain.gain.value = partyOn.melody ? vols.melody : 0; bGain.gain.value = partyOn.bass ? vols.bass : 0;
+    cGain.gain.value = partyOn.chords ? vols.chords : 0; dGain.gain.value = partyOn.drums ? vols.drums : 0;
+    fxSend.gain.value = reverb ? 0.55 : 0;
+  }
+
+  updateUIState() {
+    $('pauseBtn').classList.toggle('active', this.paused);
+    $('playBtn').textContent = this.paused ? '▶ Продолжить' : '▶ Играть';
+    const s = clamp(Math.floor(this.seekStep), 0, 127), bar = Math.floor(s / 8) + 1;
+    $('barPosLabel').textContent = `Такт ${bar} / 16 (${(s % 8) + 1}/8) • ${bar >= 9 ? 'Припев' : 'Куплет'}${this.paused ? ' [ПАУЗА]' : ''}`;
+    if (!this.scrubbing) $('seekSlider').value = s;
+  }
+
+  seekTo(target) {
+    this.seekStep = this.stepIdx = clamp(Math.round(target), 0, 127);
+    this.updateUIState();
+    if (this.playing && this.graph) { this.nextTime = this.graph.ctx.currentTime + 0.04; this.schedule(); }
+  }
+
+  regenerate() {
+    const seed = ($('seedInput').value || '42').trim(), mode = $('modeSelect').value, keyOff = parseInt($('keySelect').value, 10) || 0;
+    this.song = SongGenerator.generate(seed, mode, keyOff); this.edited = false;
+    $('current-seed-display').textContent = seed;
+    $('mode-display').textContent = `${CONSTANTS.KEYS[keyOff]} ${mode === 'major' ? 'мажор' : 'минор'}`;
+  }
+
+  play() {
+    this.ensureAudio(); if (this.playing) return;
+    this.playing = true; this.paused = false; this.stepIdx = this.seekStep;
+    this.nextTime = this.graph.ctx.currentTime + 0.08;
+    this.timer = setInterval(() => this.schedule(), 35);
+    this.updateUIState(); this.schedule();
+  }
+
+  pause() {
+    if (!this.playing) return this.paused && this.play();
+    if (this.graph) {
+      const sNow = this.stepIdx - (this.nextTime - this.graph.ctx.currentTime) / (60 / this.state.tempo / 2);
+      this.seekStep = this.stepIdx = clamp(Math.floor(((sNow % 128) + 128) % 128), 0, 127);
+    }
+    this.playing = false; this.paused = true;
+    clearInterval(this.timer); this.timer = null; this.updateUIState();
+  }
+
+  stop() {
+    this.playing = false; this.paused = false;
+    clearInterval(this.timer); this.timer = null;
+    this.seekStep = this.stepIdx = 0; this.updateUIState();
+  }
+
+  schedule() {
+    if (!this.playing || !this.graph || !this.song) return;
+    const now = this.graph.ctx.currentTime;
+    for (let g = 0; this.nextTime < now + 0.45 && g < 64; g++, this.stepIdx++) {
+      SoundEngine.renderStep(this.graph, this.song, this.stepIdx, this.nextTime, this.state);
+      this.nextTime += 60 / this.state.tempo / 2;
+    }
+  }
+
+  renderPresets() {
+    const list = $('savedList'); list.innerHTML = '';
+    this.presets.forEach((p, idx) => {
+      const div = document.createElement('div'); div.className = 'seed-item';
+      const instName = (CONSTANTS.INSTRS.find(x => x[0] === p.instr) || [, p.instr])[1];
+      div.innerHTML = `<div><strong>${p.seed}</strong> <span style="color:#4CC9C9;font-size:0.8em">[${(CONSTANTS.STYLES[p.style] || CONSTANTS.STYLES.pop).name}]</span><span class="seed-meta">${CONSTANTS.KEYS[p.key] || 'A'} ${p.mode === 'major' ? 'мажор' : 'минор'} • ${p.tempo} BPM • ${instName}${p.customNotes ? ' • ✏️ ред.' : ''}</span></div><span class="delete-btn">✕</span>`;
+      div.querySelector('.delete-btn').onclick = e => { e.stopPropagation(); this.presets.splice(idx, 1); localStorage.setItem('mg26_presets', JSON.stringify(this.presets)); this.renderPresets(); };
+      div.onclick = () => {
+        $('seedInput').value = p.seed; $('styleSelect').value = this.state.style = p.style || 'pop';
+        $('style-display').textContent = (CONSTANTS.STYLES[this.state.style] || CONSTANTS.STYLES.pop).name;
+        $('modeSelect').value = p.mode; $('keySelect').value = p.key;
+        $('tempoSlider').value = $('tempoVal').textContent = this.state.tempo = Number(p.tempo);
+        this.setInst(p.instr); this.applyVolumes(); this.regenerate();
+        if (p.customNotes) { this.song.notes = p.customNotes.map(n => ({ ...n })); SongGenerator.rebuildIndex(this.song, false); this.edited = true; $('current-seed-display').textContent = `${p.seed} (ред.)`; }
+      };
+      list.appendChild(div);
+    });
+  }
+
+  setInst(id) {
+    this.state.curInstr = id;
+    document.querySelectorAll('.btn-inst').forEach(b => b.classList.toggle('active', b.dataset.inst === id));
+  }
+
+  initUI() {
+    CONSTANTS.INSTRS.forEach(([id, label]) => {
+      const b = document.createElement('button'); b.className = `btn-inst ${id === 'piano' ? 'active' : ''}`;
+      b.textContent = label; b.dataset.inst = id; b.onclick = () => this.setInst(id); $('instBtns').appendChild(b);
+    });
+
+    const sl = $('seekSlider');
+    sl.onmousedown = sl.ontouchstart = () => { this.scrubbing = true; };
+    sl.oninput = e => { this.seekStep = parseInt(e.target.value, 10) || 0; this.updateUIState(); };
+    window.addEventListener('mouseup', () => { if (this.scrubbing) { this.scrubbing = false; this.seekTo(sl.value); } });
+    window.addEventListener('touchend', () => { if (this.scrubbing) { this.scrubbing = false; this.seekTo(sl.value); } });
+
+    $('btnNew').onclick = () => { $('seedInput').value = Math.floor(Math.random() * 1e9).toString(36); this.regenerate(); };
+    $('btnSave').onclick = () => {
+      this.presets.unshift({ seed: ($('seedInput').value || '42').trim(), style: this.state.style, mode: $('modeSelect').value, key: $('keySelect').value, tempo: this.state.tempo, instr: this.state.curInstr, customNotes: this.edited ? this.song.notes.map(n => ({ ...n })) : null });
+      localStorage.setItem('mg26_presets', JSON.stringify(this.presets)); this.renderPresets();
+    };
+    $('btnClearSaved').onclick = () => { this.presets = []; localStorage.removeItem('mg26_presets'); this.renderPresets(); };
+    $('playBtn').onclick = () => this.play(); $('pauseBtn').onclick = () => this.pause(); $('stopBtn').onclick = () => this.stop();
+    $('pedalBtn').onclick = () => { this.state.pedal = !this.state.pedal; $('pedalBtn').classList.toggle('off', !this.state.pedal); };
+    $('reverbBtn').onclick = () => { this.state.reverb = !this.state.reverb; $('reverbBtn').classList.toggle('off', !this.state.reverb); this.applyVolumes(); };
+
+    $('styleSelect').onchange = e => {
+      const st = this.state.style = e.target.value, cfg = CONSTANTS.STYLES[st];
+      if (cfg) { $('tempoSlider').value = $('tempoVal').textContent = this.state.tempo = cfg.tempo; $('style-display').textContent = cfg.name; }
+      if (st === 'synthwave') this.setInst('saw'); if (st === 'lofi' || st === 'jazz') this.setInst('piano');
+      this.applyVolumes();
+    };
+
+    document.querySelectorAll('.party[data-party]').forEach(b => b.onclick = () => { const p = b.dataset.party; this.state.partyOn[p] = !this.state.partyOn[p]; b.classList.toggle('off', !this.state.partyOn[p]); this.applyVolumes(); });
+    $('tempoSlider').oninput = e => { $('tempoVal').textContent = this.state.tempo = parseFloat(e.target.value) || 105; };
+    ['volMelody', 'volBass', 'volChords', 'volDrums'].forEach(id => $(id).oninput = () => this.applyVolumes());
+    ['modeSelect', 'keySelect', 'seedInput'].forEach(id => $(id).onchange = () => this.regenerate());
+
+    $('exportWavBtn').onclick = async () => { const b = $('exportWavBtn'), t = b.textContent; try { b.disabled = true; b.textContent = '⏳ Рендер...'; await Exporter.exportWAV(this.song, this.state); } catch (e) { $('error-log').textContent = e.message; } finally { b.disabled = false; b.textContent = t; } };
+    $('exportMidiBtn').onclick = () => { try { Exporter.exportMIDI(this.song, this.state); } catch (e) { $('error-log').textContent = e.message; } };
+
+    document.addEventListener('keydown', e => {
+      if (['INPUT', 'SELECT'].includes(e.target.tagName)) return;
+      if (e.code === 'Space') { e.preventDefault(); this.playing ? this.pause() : this.play(); }
+      else if (e.code === 'KeyN') $('btnNew').click();
+      else if (e.code === 'KeyP') $('pedalBtn').click();
+      else if (e.code === 'ArrowLeft') { e.preventDefault(); this.seekTo(Math.max(0, (Math.floor(this.seekStep / 8) - 1) * 8)); }
+      else if (e.code === 'ArrowRight') { e.preventDefault(); this.seekTo(Math.min(120, (Math.floor(this.seekStep / 8) + 1) * 8)); }
+    });
+  }
+
+  loop() {
+    const tick = () => {
+      requestAnimationFrame(tick);
+      let sNow = this.seekStep;
+      if (this.playing && this.graph) {
+        sNow = ((this.stepIdx - (this.nextTime - this.graph.ctx.currentTime) / (60 / this.state.tempo / 2)) % 128 + 128) % 128;
+        if (!this.scrubbing) { this.seekStep = Math.floor(sNow); this.updateUIState(); }
+      }
+      this.viz.draw(sNow, this.playing, this.paused, this.song, this.state.partyOn);
+    };
+    requestAnimationFrame(tick);
+  }
+}
+
+function boot() {
+  try {
+    if (!window.__mgApp) window.__mgApp = new App();
+  } catch (e) {
+    const el = $('error-log');
+    if (el) el.textContent = '⚠ ' + e.message;
+  }
+}
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', boot);
+} else {
+  boot();
+}
+</script>
+</body>
+</html>
+
+
